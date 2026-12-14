@@ -1,0 +1,369 @@
+import os
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+import mysql.connector
+
+DB = {
+    "host": "localhost",
+    "user": "root",
+    "password": "",
+    "database": "db_vending_machine",
+}
+
+
+def db_connect(with_db=True):
+    cfg = dict(DB)
+    if not with_db:
+        cfg.pop("database", None)
+    return mysql.connector.connect(**cfg)
+
+
+def init_db():
+    c0 = db_connect(with_db=False)
+    r0 = c0.cursor()
+    r0.execute(f"CREATE DATABASE IF NOT EXISTS {DB['database']}")
+    c0.commit()
+    r0.close()
+    c0.close()
+
+    c = db_connect(True)
+    cur = c.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS produk (
+            kode VARCHAR(10) PRIMARY KEY,
+            nama VARCHAR(50) NOT NULL,
+            harga INT NOT NULL,
+            stok INT NOT NULL
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS keuangan (
+            id INT PRIMARY KEY,
+            saldo_admin INT NOT NULL DEFAULT 0,
+            saldo_mesin INT NOT NULL DEFAULT 50000,
+            pin_admin VARCHAR(10) NOT NULL DEFAULT '1234'
+        )
+    """)
+    cur.execute("SELECT COUNT(*) FROM produk")
+    if cur.fetchone()[0] == 0:
+        cur.executemany(
+            "INSERT INTO produk VALUES (%s, %s, %s, %s)",
+            [
+                ("A1", "INDOMIE", 4000, 10),
+                ("A2", "ONIGIRI", 8000, 8),
+                ("A3", "SANDWICH", 10000, 6),
+                ("B1", "LAYS", 9000, 7),
+                ("B2", "CHEETOS", 7000, 9),
+                ("B3", "NABATI", 5000, 12),
+                ("C1", "MILO", 6000, 10),
+                ("C2", "TEH", 4000, 15),
+                ("C3", "AIR", 3000, 20),
+            ],
+        )
+    cur.execute("SELECT COUNT(*) FROM keuangan")
+    if cur.fetchone()[0] == 0:
+        cur.execute("INSERT INTO keuangan VALUES (1, 0, 50000, '1234')")
+    c.commit()
+    cur.close()
+    c.close()
+
+
+def rp(n):
+    return f"Rp {int(n):,}".replace(",", ".")
+
+
+class VendingMachineApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Vending Machine")
+        self.root.geometry("900x600")
+        self.imgs = {}
+        self.img_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "img")
+        init_db()
+        self.ui_utama()
+        self.tampil_produk()
+
+    def get_img(self, kode, nama):
+        for fname in (f"{nama.title()}.png", f"{nama.upper()}.png", f"{nama.lower()}.png"):
+            p = os.path.join(self.img_dir, fname)
+            if os.path.isfile(p):
+                img = tk.PhotoImage(file=p)
+                f = max(1, max(img.width() // 60, img.height() // 60))
+                if f > 1:
+                    img = img.subsample(f, f)
+                self.imgs[kode] = img
+                return img
+        return None
+
+    def ui_utama(self):
+        kiri = tk.Frame(self.root, bg="#e2e8f0", padx=10, pady=10)
+        kiri.pack(side="left", fill="both", expand=True)
+
+        self.grid_frame = tk.Frame(kiri, bg="#1e293b", padx=8, pady=8)
+        self.grid_frame.pack(fill="both", expand=True)
+
+        self.lbl_push = tk.Label(kiri, text="PUSH", bg="#334155", fg="#fff", font=("Segoe UI", 13, "bold"), pady=12)
+        self.lbl_push.pack(fill="x", pady=(8, 0))
+
+        kanan = tk.Frame(self.root, bg="#f8fafc", width=260, padx=12, pady=12)
+        kanan.pack(side="right", fill="y")
+        kanan.pack_propagate(False)
+
+        self.layar = tk.Label(
+            kanan,
+            text="MENU UTAMA\n1. PEMBELI\n2. ADMIN",
+            bg="#064e3b",
+            fg="#a7f3d0",
+            font=("Consolas", 10, "bold"),
+            pady=12,
+        )
+        self.layar.pack(fill="x")
+
+        tk.Label(kanan, text="Kode Produk (0 = Kembali):", bg="#f8fafc", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(12, 2))
+        self.e_kode = tk.Entry(kanan, font=("Segoe UI", 11))
+        self.e_kode.pack(fill="x")
+
+        tk.Label(kanan, text="Nominal Uang:", bg="#f8fafc", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 2))
+        self.e_uang = tk.Entry(kanan, font=("Segoe UI", 11))
+        self.e_uang.pack(fill="x")
+
+        tk.Button(kanan, text="1. Pembeli (Beli)", bg="#2563eb", fg="#fff", font=("Segoe UI", 10, "bold"), command=self.alur_pembeli, pady=6).pack(
+            fill="x", pady=(12, 0)
+        )
+        tk.Button(kanan, text="2. Admin", bg="#334155", fg="#fff", font=("Segoe UI", 10, "bold"), command=self.alur_admin, pady=6).pack(
+            fill="x", side="bottom"
+        )
+
+    def tampil_produk(self):
+        for w in self.grid_frame.winfo_children():
+            w.destroy()
+        c = db_connect(True)
+        cur = c.cursor(dictionary=True)
+        cur.execute("SELECT * FROM produk ORDER BY kode")
+        rows = cur.fetchall()
+        cur.close()
+        c.close()
+
+        for i, p in enumerate(rows):
+            r, col = divmod(i, 3)
+            bg = "#fee2e2" if p["stok"] <= 0 else "#ffffff"
+            box = tk.Frame(self.grid_frame, bg=bg, bd=2, relief="groove", padx=6, pady=6)
+            box.grid(row=r, column=col, padx=5, pady=5, sticky="nsew")
+            self.grid_frame.grid_columnconfigure(col, weight=1)
+            self.grid_frame.grid_rowconfigure(r, weight=1)
+
+            img = self.get_img(p["kode"], p["nama"])
+            if img:
+                l_img = tk.Label(box, image=img, bg=bg)
+                l_img.pack()
+            else:
+                l_img = tk.Label(box, text="[No PNG]", bg=bg, fg="#64748b", height=3)
+                l_img.pack()
+
+            l1 = tk.Label(box, text=f"{p['kode']} - {p['nama']}", bg=bg, font=("Segoe UI", 9, "bold"))
+            l1.pack()
+            l2 = tk.Label(box, text=rp(p["harga"]), bg=bg, fg="#2563eb", font=("Segoe UI", 9, "bold"))
+            l2.pack()
+            stok_txt = "HABIS" if p["stok"] <= 0 else f"Stok: {p['stok']}"
+            l3 = tk.Label(box, text=stok_txt, bg=bg, font=("Segoe UI", 8))
+            l3.pack()
+
+            for w in (box, l_img, l1, l2, l3):
+                w.bind("<Button-1>", lambda _e, kd=p["kode"]: (self.e_kode.delete(0, tk.END), self.e_kode.insert(0, kd)))
+
+    def alur_pembeli(self):
+        kode = self.e_kode.get().strip().upper()
+        if kode == "0":
+            self.e_kode.delete(0, tk.END)
+            self.e_uang.delete(0, tk.END)
+            self.layar.config(text="KEMBALI KE MENU UTAMA", bg="#064e3b", fg="#a7f3d0")
+            return
+
+        try:
+            uang = int(self.e_uang.get().strip())
+        except ValueError:
+            self.layar.config(text="UANG TIDAK VALID", bg="#7f1d1d", fg="#fecaca")
+            return
+
+        c = db_connect(True)
+        cur = c.cursor(dictionary=True)
+        cur.execute("SELECT * FROM produk WHERE kode = %s", (kode,))
+        p = cur.fetchone()
+        cur.execute("SELECT * FROM keuangan WHERE id = 1")
+        k = cur.fetchone()
+
+        if not p:
+            self.layar.config(text="KODE TIDAK DITEMUKAN", bg="#7f1d1d", fg="#fecaca")
+        elif p["stok"] <= 0:
+            self.layar.config(text="STOK HABIS", bg="#7f1d1d", fg="#fecaca")
+        elif uang < p["harga"]:
+            self.layar.config(text=f"UANG KURANG\nKURANG {rp(p['harga'] - uang)}", bg="#7f1d1d", fg="#fecaca")
+        else:
+            kembali = uang - p["harga"]
+            if kembali > k["saldo_mesin"]:
+                self.layar.config(text="KEMBALIAN MESIN KURANG", bg="#7f1d1d", fg="#fecaca")
+            else:
+                cur.execute("UPDATE produk SET stok = stok - 1 WHERE kode = %s", (kode,))
+                cur.execute(
+                    "UPDATE keuangan SET saldo_admin = saldo_admin + %s, saldo_mesin = saldo_mesin + %s - %s WHERE id = 1",
+                    (p["harga"], p["harga"], kembali),
+                )
+                c.commit()
+                self.layar.config(text=f"BERHASIL!\nKEMBALI: {rp(kembali)}", bg="#14532d", fg="#bbf7d0")
+                self.lbl_push.config(text=f"PUSH: {p['nama']} | KEMBALI: {rp(kembali)}")
+                self.e_uang.delete(0, tk.END)
+
+        cur.close()
+        c.close()
+        self.tampil_produk()
+
+    def alur_admin(self):
+        c = db_connect(True)
+        cur = c.cursor(dictionary=True)
+        cur.execute("SELECT pin_admin FROM keuangan WHERE id = 1")
+        pin_db = cur.fetchone()["pin_admin"]
+        cur.close()
+        c.close()
+
+        pin = simpledialog.askstring("PIN Admin", "Masukkan PIN Admin:", show="*")
+        if pin is None:
+            return
+        if pin != pin_db:
+            messagebox.showerror("Akses Ditolak", "PIN Salah!")
+            return
+
+        win = tk.Toplevel(self.root)
+        win.title("Menu Admin")
+        win.geometry("640x470")
+
+        lbl_saldo = tk.Label(win, text="", font=("Segoe UI", 10, "bold"), pady=6)
+        lbl_saldo.pack()
+
+        f_top = tk.Frame(win)
+        f_top.pack(pady=4)
+        e_kas = tk.Entry(f_top, width=12)
+        e_kas.pack(side="left", padx=3)
+
+        def tambah_kas():
+            try:
+                nominal = int(e_kas.get().strip())
+                if nominal <= 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning("Error", "Nominal kas harus > 0")
+                return
+            conn = db_connect(True)
+            cr = conn.cursor()
+            cr.execute("UPDATE keuangan SET saldo_mesin = saldo_mesin + %s WHERE id = 1", (nominal,))
+            conn.commit()
+            cr.close()
+            conn.close()
+            e_kas.delete(0, tk.END)
+            muat()
+
+        tk.Button(f_top, text="4. Tambah Uang Mesin", bg="#16a34a", fg="#fff", command=tambah_kas).pack(side="left", padx=3)
+
+        f_mid = tk.Frame(win)
+        f_mid.pack(pady=6)
+        tk.Label(f_mid, text="Kode:").pack(side="left")
+        e_kd = tk.Entry(f_mid, width=6)
+        e_kd.pack(side="left", padx=2)
+        tk.Label(f_mid, text="Nama:").pack(side="left")
+        e_nm = tk.Entry(f_mid, width=11)
+        e_nm.pack(side="left", padx=2)
+        tk.Label(f_mid, text="Harga:").pack(side="left")
+        e_hr = tk.Entry(f_mid, width=8)
+        e_hr.pack(side="left", padx=2)
+        tk.Label(f_mid, text="Stok:").pack(side="left")
+        e_st = tk.Entry(f_mid, width=5)
+        e_st.pack(side="left", padx=2)
+
+        def simpan_produk():
+            kd = e_kd.get().strip().upper()
+            nm = e_nm.get().strip().upper()
+            try:
+                hr, st = int(e_hr.get().strip()), int(e_st.get().strip())
+                if not kd or not nm or hr < 0 or st < 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning("Error", "Input produk tidak valid")
+                return
+            conn = db_connect(True)
+            cr = conn.cursor()
+            cr.execute(
+                """INSERT INTO produk VALUES (%s, %s, %s, %s)
+                   ON DUPLICATE KEY UPDATE nama=VALUES(nama), harga=VALUES(harga), stok=VALUES(stok)""",
+                (kd, nm, hr, st),
+            )
+            conn.commit()
+            cr.close()
+            conn.close()
+            muat()
+            self.tampil_produk()
+
+        def hapus_produk():
+            sel = tree.selection()
+            kd = tree.item(sel[0], "values")[0] if sel else e_kd.get().strip().upper()
+            if not kd:
+                return
+            conn = db_connect(True)
+            cr = conn.cursor()
+            cr.execute("DELETE FROM produk WHERE kode = %s", (kd,))
+            conn.commit()
+            cr.close()
+            conn.close()
+            muat()
+            self.tampil_produk()
+
+        tk.Button(f_mid, text="1 & 3. Tambah/Atur", bg="#2563eb", fg="#fff", command=simpan_produk).pack(side="left", padx=3)
+        tk.Button(f_mid, text="2. Hapus", bg="#dc2626", fg="#fff", command=hapus_produk).pack(side="left", padx=3)
+
+        tree = ttk.Treeview(win, columns=("kode", "nama", "harga", "stok"), show="headings", height=10)
+        for col in ("kode", "nama", "harga", "stok"):
+            tree.heading(col, text=col.upper())
+            tree.column(col, width=120, anchor="center")
+        tree.pack(fill="both", expand=True, padx=10, pady=5)
+
+        def pilih_baris(_e):
+            sel = tree.selection()
+            if sel:
+                v = tree.item(sel[0], "values")
+                e_kd.delete(0, tk.END); e_kd.insert(0, v[0])
+                e_nm.delete(0, tk.END); e_nm.insert(0, v[1])
+                e_hr.delete(0, tk.END); e_hr.insert(0, v[2].replace("Rp ", "").replace(".", ""))
+                e_st.delete(0, tk.END); e_st.insert(0, v[3])
+
+        tree.bind("<<TreeviewSelect>>", pilih_baris)
+
+        def muat():
+            conn = db_connect(True)
+            cr = conn.cursor(dictionary=True)
+            cr.execute("SELECT * FROM keuangan WHERE id = 1")
+            k = cr.fetchone()
+            cr.execute("SELECT * FROM produk ORDER BY kode")
+            prods = cr.fetchall()
+            cr.close()
+            conn.close()
+            lbl_saldo.config(text=f"5. Lihat Saldo -> Admin: {rp(k['saldo_admin'])} | Mesin: {rp(k['saldo_mesin'])}")
+            for iid in tree.get_children():
+                tree.delete(iid)
+            for p in prods:
+                tree.insert("", "end", values=(p["kode"], p["nama"], rp(p["harga"]), p["stok"]))
+
+        muat()
+
+        tk.Button(
+            win,
+            text="6. Exit",
+            bg="#0f172a",
+            fg="#fff",
+            font=("Segoe UI", 9, "bold"),
+            command=lambda: (win.destroy(), self.root.destroy()) if messagebox.askyesno("Exit", "Keluar dari program?") else None,
+            pady=6,
+        ).pack(fill="x", padx=10, pady=(4, 10))
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    VendingMachineApp(root)
+    root.mainloop()

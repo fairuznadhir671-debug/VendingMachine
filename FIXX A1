@@ -1,0 +1,383 @@
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+
+
+def rp(n):
+    return f"Rp {int(n):,}".replace(",", ".")
+
+
+class VendingMachineApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Vending Machine")
+        self.root.geometry("900x560")
+
+        self.produk = {
+            "A1": {"nama": "INDOMIE", "harga": 4000, "stok": 10},
+            "A2": {"nama": "ONIGIRI", "harga": 8000, "stok": 8},
+            "A3": {"nama": "SANDWICH", "harga": 10000, "stok": 6},
+            "B1": {"nama": "LAYS", "harga": 9000, "stok": 7},
+            "B2": {"nama": "CHEETOS", "harga": 7000, "stok": 9},
+            "B3": {"nama": "NABATI", "harga": 5000, "stok": 12},
+            "C1": {"nama": "MILO", "harga": 6000, "stok": 10},
+            "C2": {"nama": "TEH", "harga": 4000, "stok": 15},
+            "C3": {"nama": "AIR", "harga": 3000, "stok": 20},
+        }
+        self.saldo_mesin = 50000
+        self.saldo_admin = 0
+        self.pin_admin = "1234"
+
+        self.riwayat_beli = []
+        self.log_admin = []
+
+        self.ui_utama()
+        self.tampil_produk()
+
+    def ui_utama(self):
+        kiri = tk.Frame(self.root, bg="#e2e8f0", padx=10, pady=10)
+        kiri.pack(side="left", fill="both", expand=True)
+
+        self.grid_frame = tk.Frame(kiri, bg="#1e293b", padx=8, pady=8)
+        self.grid_frame.pack(fill="both", expand=True)
+
+        self.lbl_push = tk.Label(
+            kiri,
+            text="PUSH",
+            bg="#334155",
+            fg="#fff",
+            font=("Segoe UI", 13, "bold"),
+            pady=12,
+        )
+        self.lbl_push.pack(fill="x", pady=(8, 0))
+
+        kanan = tk.Frame(self.root, bg="#f8fafc", width=260, padx=12, pady=12)
+        kanan.pack(side="right", fill="y")
+        kanan.pack_propagate(False)
+
+        self.layar = tk.Label(
+            kanan,
+            text="MENU UTAMA\nPILIH PERAN",
+            bg="#064e3b",
+            fg="#a7f3d0",
+            font=("Consolas", 10, "bold"),
+            pady=12,
+        )
+        self.layar.pack(fill="x")
+
+        tk.Label(
+            kanan,
+            text="Kode Produk (ketik 0 untuk Kembali):",
+            bg="#f8fafc",
+            font=("Segoe UI", 9, "bold"),
+        ).pack(anchor="w", pady=(12, 2))
+        self.e_kode = tk.Entry(kanan, font=("Segoe UI", 11))
+        self.e_kode.pack(fill="x")
+
+        tk.Label(kanan, text="Nominal Uang:", bg="#f8fafc", font=("Segoe UI", 9, "bold")).pack(
+            anchor="w", pady=(8, 2)
+        )
+        self.e_uang = tk.Entry(kanan, font=("Segoe UI", 11))
+        self.e_uang.pack(fill="x")
+
+        tk.Button(
+            kanan,
+            text="Beli",
+            bg="#2563eb",
+            fg="#fff",
+            font=("Segoe UI", 10, "bold"),
+            command=self.alur_pembeli,
+            pady=6,
+        ).pack(fill="x", pady=(12, 0))
+
+        tk.Button(
+            kanan,
+            text="Admin",
+            bg="#334155",
+            fg="#fff",
+            font=("Segoe UI", 10, "bold"),
+            command=self.alur_admin,
+            pady=6,
+        ).pack(fill="x", pady=(8, 0))
+
+        tk.Button(
+            kanan,
+            text="Keluar",
+            bg="#0f172a",
+            fg="#fff",
+            font=("Segoe UI", 10, "bold"),
+            command=self.keluar_program,
+            pady=6,
+        ).pack(fill="x", side="bottom")
+
+    def tampil_produk(self):
+        for w in self.grid_frame.winfo_children():
+            w.destroy()
+
+        for i, (kode, p) in enumerate(sorted(self.produk.items())):
+            r, col = divmod(i, 3)
+            bg = "#fee2e2" if p["stok"] <= 0 else "#ffffff"
+            box = tk.Frame(self.grid_frame, bg=bg, bd=2, relief="groove", padx=6, pady=8)
+            box.grid(row=r, column=col, padx=5, pady=5, sticky="nsew")
+            self.grid_frame.grid_columnconfigure(col, weight=1)
+            self.grid_frame.grid_rowconfigure(r, weight=1)
+
+            l1 = tk.Label(box, text=f"{kode} - {p['nama']}", bg=bg, font=("Segoe UI", 9, "bold"))
+            l1.pack()
+            l2 = tk.Label(box, text=rp(p["harga"]), bg=bg, fg="#2563eb", font=("Segoe UI", 9, "bold"))
+            l2.pack()
+            stok_txt = "HABIS" if p["stok"] <= 0 else f"Stok: {p['stok']}"
+            l3 = tk.Label(box, text=stok_txt, bg=bg, font=("Segoe UI", 8))
+            l3.pack()
+
+            for w in (box, l1, l2, l3):
+                w.bind(
+                    "<Button-1>",
+                    lambda _e, kd=kode: (self.e_kode.delete(0, tk.END), self.e_kode.insert(0, kd)),
+                )
+
+    def alur_pembeli(self):
+        kode = self.e_kode.get().strip().upper()
+        if kode == "0":
+            self.e_kode.delete(0, tk.END)
+            self.e_uang.delete(0, tk.END)
+            self.layar.config(text="KEMBALI KE MENU UTAMA", bg="#064e3b", fg="#a7f3d0")
+            return
+
+        if kode not in self.produk:
+            self.layar.config(text="KODE TIDAK DITEMUKAN", bg="#7f1d1d", fg="#fecaca")
+            return
+
+        p = self.produk[kode]
+        if p["stok"] <= 0:
+            self.layar.config(text="STOK HABIS", bg="#7f1d1d", fg="#fecaca")
+            return
+
+        try:
+            uang = int(self.e_uang.get().strip())
+        except ValueError:
+            self.layar.config(text="UANG TIDAK VALID", bg="#7f1d1d", fg="#fecaca")
+            return
+
+        if uang < p["harga"]:
+            self.layar.config(
+                text=f"UANG KURANG\nKEMBALI: {rp(uang)}",
+                bg="#7f1d1d",
+                fg="#fecaca",
+            )
+            return
+
+        kembali = uang - p["harga"]
+        if kembali > self.saldo_mesin:
+            self.layar.config(text="KEMBALIAN MESIN KURANG", bg="#7f1d1d", fg="#fecaca")
+            return
+
+        p["stok"] -= 1
+        self.saldo_admin += p["harga"]
+        self.saldo_mesin += p["harga"] - kembali
+
+        catatan = (
+            f"Beli {kode} ({p['nama']}) | Harga: {rp(p['harga'])} | "
+            f"Bayar: {rp(uang)} | Kembali: {rp(kembali)}"
+        )
+        self.riwayat_beli.append(catatan)
+
+        self.layar.config(text=f"BERHASIL!\nKEMBALI: {rp(kembali)}", bg="#14532d", fg="#bbf7d0")
+        self.lbl_push.config(text=f"PUSH: {p['nama']} | KEMBALI: {rp(kembali)}")
+        self.e_uang.delete(0, tk.END)
+        self.tampil_produk()
+
+    def alur_admin(self):
+        pin = simpledialog.askstring("PIN Admin", "Masukkan PIN Admin:", show="*")
+        if pin is None:
+            return
+        if pin != self.pin_admin:
+            self.log_admin.append("Gagal masuk admin (PIN salah)")
+            messagebox.showerror("Akses Ditolak", "PIN Salah!")
+            return
+
+        self.log_admin.append("Admin masuk (PIN benar)")
+
+        win = tk.Toplevel(self.root)
+        win.title("Menu Admin")
+        win.geometry("720x540")
+
+        lbl_saldo = tk.Label(win, text="", font=("Segoe UI", 10, "bold"), pady=6)
+        lbl_saldo.pack()
+
+        f_top = tk.Frame(win)
+        f_top.pack(pady=4)
+        e_kas = tk.Entry(f_top, width=12)
+        e_kas.pack(side="left", padx=3)
+
+        def tambah_kas():
+            try:
+                nominal = int(e_kas.get().strip())
+                if nominal <= 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning("Error", "Nominal kas harus lebih dari nol")
+                return
+            self.saldo_mesin += nominal
+            self.log_admin.append(f"Admin tambah uang mesin +{rp(nominal)}")
+            e_kas.delete(0, tk.END)
+            muat()
+
+        tk.Button(
+            f_top,
+            text="Tambah Uang Mesin",
+            bg="#16a34a",
+            fg="#fff",
+            command=tambah_kas,
+        ).pack(side="left", padx=3)
+
+        f_mid = tk.Frame(win)
+        f_mid.pack(pady=6)
+        tk.Label(f_mid, text="Kode:").pack(side="left")
+        e_kd = tk.Entry(f_mid, width=6)
+        e_kd.pack(side="left", padx=2)
+        tk.Label(f_mid, text="Nama:").pack(side="left")
+        e_nm = tk.Entry(f_mid, width=11)
+        e_nm.pack(side="left", padx=2)
+        tk.Label(f_mid, text="Harga:").pack(side="left")
+        e_hr = tk.Entry(f_mid, width=8)
+        e_hr.pack(side="left", padx=2)
+        tk.Label(f_mid, text="Stok:").pack(side="left")
+        e_st = tk.Entry(f_mid, width=5)
+        e_st.pack(side="left", padx=2)
+
+        def simpan_produk():
+            kd = e_kd.get().strip().upper()
+            nm = e_nm.get().strip().upper()
+            try:
+                hr, st = int(e_hr.get().strip()), int(e_st.get().strip())
+                if not kd or not nm or hr < 0 or st < 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showwarning("Error", "Input produk tidak valid")
+                return
+            self.produk[kd] = {"nama": nm, "harga": hr, "stok": st}
+            self.log_admin.append(f"Admin simpan/atur produk {kd} ({nm}, {rp(hr)}, stok {st})")
+            muat()
+            self.tampil_produk()
+
+        def hapus_produk():
+            sel = tree.selection()
+            kd = tree.item(sel[0], "values")[0] if sel else e_kd.get().strip().upper()
+            if kd in self.produk:
+                del self.produk[kd]
+                self.log_admin.append(f"Admin hapus produk {kd}")
+                muat()
+                self.tampil_produk()
+
+        tk.Button(
+            f_mid,
+            text="Simpan / Atur Produk",
+            bg="#2563eb",
+            fg="#fff",
+            command=simpan_produk,
+        ).pack(side="left", padx=3)
+        tk.Button(
+            f_mid,
+            text="Hapus Produk",
+            bg="#dc2626",
+            fg="#fff",
+            command=hapus_produk,
+        ).pack(side="left", padx=3)
+
+        tree = ttk.Treeview(win, columns=("kode", "nama", "harga", "stok"), show="headings", height=6)
+        for col in ("kode", "nama", "harga", "stok"):
+            tree.heading(col, text=col.upper())
+            tree.column(col, width=130, anchor="center")
+        tree.pack(fill="x", padx=10, pady=4)
+
+        def pilih_baris(_e):
+            sel = tree.selection()
+            if sel:
+                v = tree.item(sel[0], "values")
+                e_kd.delete(0, tk.END)
+                e_kd.insert(0, v[0])
+                e_nm.delete(0, tk.END)
+                e_nm.insert(0, v[1])
+                e_hr.delete(0, tk.END)
+                e_hr.insert(0, v[2].replace("Rp ", "").replace(".", ""))
+                e_st.delete(0, tk.END)
+                e_st.insert(0, v[3])
+
+        tree.bind("<<TreeviewSelect>>", pilih_baris)
+
+        f_log = tk.Frame(win)
+        f_log.pack(fill="both", expand=True, padx=10, pady=4)
+
+        kiri_log = tk.Frame(f_log)
+        kiri_log.pack(side="left", fill="both", expand=True, padx=(0, 5))
+        tk.Label(kiri_log, text="Aktivitas Pembeli (Membeli Barang)", font=("Segoe UI", 9, "bold")).pack(
+            anchor="w"
+        )
+        lst_beli = tk.Listbox(kiri_log, height=5)
+        lst_beli.pack(fill="both", expand=True)
+
+        kanan_log = tk.Frame(f_log)
+        kanan_log.pack(side="right", fill="both", expand=True, padx=(5, 0))
+        tk.Label(kanan_log, text="Aktivitas Admin (Masuk & Keluar)", font=("Segoe UI", 9, "bold")).pack(
+            anchor="w"
+        )
+        lst_admin = tk.Listbox(kanan_log, height=5)
+        lst_admin.pack(fill="both", expand=True)
+
+        def muat():
+            lbl_saldo.config(
+                text=f"Saldo Admin: {rp(self.saldo_admin)} | Saldo Mesin: {rp(self.saldo_mesin)}"
+            )
+            for iid in tree.get_children():
+                tree.delete(iid)
+            for kd, p in sorted(self.produk.items()):
+                tree.insert("", "end", values=(kd, p["nama"], rp(p["harga"]), p["stok"]))
+
+            lst_beli.delete(0, tk.END)
+            for item in self.riwayat_beli:
+                lst_beli.insert(tk.END, item)
+
+            lst_admin.delete(0, tk.END)
+            for item in self.log_admin:
+                lst_admin.insert(tk.END, item)
+
+        muat()
+
+        def kembali_admin():
+            self.log_admin.append("Admin keluar dari menu admin (Kembali)")
+            win.destroy()
+
+        def exit_dari_admin():
+            if messagebox.askyesno("Exit", "Keluar dari menu admin?"):
+                self.log_admin.append("Admin keluar dari menu admin (Exit)")
+                win.destroy()
+
+        f_bot = tk.Frame(win)
+        f_bot.pack(fill="x", padx=10, pady=(4, 10))
+        tk.Button(
+            f_bot,
+            text="Kembali",
+            bg="#475569",
+            fg="#fff",
+            command=kembali_admin,
+            pady=5,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 4))
+        tk.Button(
+            f_bot,
+            text="Exit",
+            bg="#0f172a",
+            fg="#fff",
+            command=exit_dari_admin,
+            pady=5,
+        ).pack(side="right", fill="x", expand=True, padx=(4, 0))
+
+    def keluar_program(self):
+        if messagebox.askyesno("Keluar", "Keluar dari program?"):
+            self.log_admin.append("Keluar dari program")
+            self.root.destroy()
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    VendingMachineApp(root)
+    root.mainloop()
